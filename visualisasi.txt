@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Visualisasi Arsitektur ANN - Credit Scoring</title>
+    <style>
+        body {
+            margin: 0;
+            background-color: #0d1117;
+            color: #c9d1d9;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        header {
+            position: absolute;
+            top: 20px;
+            text-align: center;
+            z-index: 10;
+            background: rgba(13, 17, 23, 0.8);
+            padding: 10px 20px;
+            border-radius: 20px;
+            border: 1px solid #30363d;
+            backdrop-filter: blur(5px);
+        }
+
+        h1 {
+            margin: 0;
+            font-size: 1.5rem;
+            color: #58a6ff;
+        }
+
+        p {
+            margin: 5px 0 0;
+            font-size: 0.9rem;
+            color: #8b949e;
+        }
+
+        canvas {
+            display: block;
+        }
+
+        .tooltip {
+            position: absolute;
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 8px 12px;
+            border-radius: 4px;
+            font-size: 12px;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.2s;
+            border: 1px solid #58a6ff;
+            z-index: 20;
+        }
+
+        .legend {
+            position: absolute;
+            bottom: 20px;
+            display: flex;
+            gap: 20px;
+            font-size: 0.8rem;
+        }
+        
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>Arsitektur ANN Credit Scoring</h1>
+        <p>Visualisasi Topologi Model (Input ⮕ Dense 100 ⮕ Dense 50 ⮕ Output)</p>
+    </header>
+
+    <div class="tooltip" id="tooltip"></div>
+
+    <canvas id="networkCanvas"></canvas>
+
+    <div class="legend">
+        <div class="legend-item"><div class="dot" style="background:#2ea043"></div>Input Features</div>
+        <div class="legend-item"><div class="dot" style="background:#1f6feb"></div>Hidden Neurons (ReLU)</div>
+        <div class="legend-item"><div class="dot" style="border: 1px dashed #f85149; background:transparent"></div>Dropout (0.3)</div>
+        <div class="legend-item"><div class="dot" style="background:#a371f7"></div>Output (Sigmoid)</div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('networkCanvas');
+        const ctx = canvas.getContext('2d');
+        const tooltip = document.getElementById('tooltip');
+
+        let width, height;
+        let particles = [];
+
+        // Konfigurasi Arsitektur Model (Sesuai kode Python Anda)
+        // Karena menggambar 100 node akan terlalu padat, kita gunakan representasi visual (max_visual_nodes)
+        const architecture = [
+            { 
+                name: "Input Layer", 
+                nodes: 12, // Representasi jumlah fitur setelah OneHotEncoding (Total Income, Gender, dll)
+                color: "#2ea043", 
+                labels: ["Total Income", "Loan Amount", "Term", "Cred Hist", "Gender", "Married", "Dependents", "Edu", "Self Emp", "Prop Area", "...", "Bias"] 
+            },
+            { 
+                name: "Dense Layer 1", 
+                real_nodes: 100, 
+                visual_nodes: 18, // Kita visualisasikan sebagian saja agar rapi
+                color: "#1f6feb",
+                activation: "ReLU"
+            },
+            { 
+                name: "Dense Layer 2", 
+                real_nodes: 50, 
+                visual_nodes: 12, 
+                color: "#1f6feb",
+                activation: "ReLU"
+            },
+            { 
+                name: "Output Layer", 
+                nodes: 1, 
+                color: "#a371f7", 
+                activation: "Sigmoid",
+                labels: ["Probability"]
+            }
+        ];
+
+        const layers = [];
+        const connections = [];
+
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+            initNetwork();
+        }
+
+        class Node {
+            constructor(x, y, layerIndex, nodeIndex, label, color, isDropout) {
+                this.x = x;
+                this.y = y;
+                this.r = isDropout ? 4 : 8;
+                this.layerIndex = layerIndex;
+                this.nodeIndex = nodeIndex;
+                this.label = label;
+                this.color = color;
+                this.isDropout = isDropout;
+                this.pulse = 0;
+            }
+
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.r, 0, Math.PI * 2);
+                
+                if (this.isDropout) {
+                    ctx.strokeStyle = "rgba(248, 81, 73, 0.5)";
+                    ctx.lineWidth = 1;
+                    ctx.stroke();
+                    ctx.fillStyle = "rgba(0,0,0,0.5)";
+                } else {
+                    ctx.fillStyle = this.color;
+                    // Efek glow
+                    ctx.shadowBlur = 10;
+                    ctx.shadowColor = this.color;
+                }
+                
+                ctx.fill();
+                ctx.shadowBlur = 0;
+                ctx.strokeStyle = "rgba(255,255,255,0.1)";
+                ctx.stroke();
+
+                // Draw Label for Input/Output
+                if (this.label) {
+                    ctx.fillStyle = "#8b949e";
+                    ctx.font = "10px Arial";
+                    ctx.textAlign = this.layerIndex === 0 ? "right" : "left";
+                    let offsetX = this.layerIndex === 0 ? -15 : 15;
+                    ctx.fillText(this.label, this.x + offsetX, this.y + 3);
+                }
+            }
+        }
+
+        function initNetwork() {
+            layers.length = 0;
+            connections.length = 0;
+            
+            const layerGap = width / (architecture.length + 1);
+            
+            architecture.forEach((layerConf, i) => {
+                const nodesInLayer = [];
+                const count = layerConf.visual_nodes || layerConf.nodes;
+                const startX = layerGap * (i + 1);
+                const nodeGap = Math.min(50, (height - 100) / count);
+                const startY = (height - (count * nodeGap)) / 2 + (nodeGap / 2);
+
+                // Menentukan label layer
+                const titleY = startY - 40;
+                
+                for (let j = 0; j < count; j++) {
+                    // Simulasi Dropout di Layer 1 (30% chance sesuai kode Python: Dropout(0.3))
+                    let isDropout = false;
+                    if (i === 1 && Math.random() < 0.3) {
+                        isDropout = true;
+                    }
+
+                    let label = "";
+                    if (layerConf.labels && layerConf.labels[j]) label = layerConf.labels[j];
+                    else if (i > 0 && i < architecture.length - 1) label = `N${j+1}`;
+                    
+                    nodesInLayer.push(new Node(startX, startY + (j * nodeGap), i, j, label, layerConf.color, isDropout));
+                }
+                
+                layerConf.yTitle = titleY;
+                layers.push({ nodes: nodesInLayer, config: layerConf });
+            });
+
+            // Create Connections
+            for (let i = 0; i < layers.length - 1; i++) {
+                const currentLayer = layers[i];
+                const nextLayer = layers[i + 1];
+
+                currentLayer.nodes.forEach(nodeA => {
+                    if (nodeA.isDropout) return; // Node dropout tidak terhubung
+
+                    nextLayer.nodes.forEach(nodeB => {
+                        if (nodeB.isDropout) return;
+
+                        connections.push({
+                            from: nodeA,
+                            to: nodeB,
+                            weight: Math.random(), // Simulasi bobot untuk visualisasi
+                            active: false
+                        });
+                    });
+                });
+            }
+        }
+
+        // Particle Animation System
+        function spawnParticle() {
+            if (connections.length === 0) return;
+            // Pick random start node from input layer
+            const inputNodes = layers[0].nodes;
+            const startNode = inputNodes[Math.floor(Math.random() * inputNodes.length)];
+            
+            particles.push({
+                currentNode: startNode,
+                targetNode: null,
+                x: startNode.x,
+                y: startNode.y,
+                progress: 0,
+                speed: 0.03 + Math.random() * 0.02,
+                layerIndex: 0
+            });
+        }
+
+        function drawConnections() {
+            connections.forEach(conn => {
+                ctx.beginPath();
+                ctx.moveTo(conn.from.x, conn.from.y);
+                ctx.lineTo(conn.to.x, conn.to.y);
+                // Garis tipis dan transparan
+                ctx.strokeStyle = `rgba(88, 166, 255, ${0.05 + (conn.weight * 0.1)})`; 
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            });
+        }
+
+        function updateParticles() {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                let p = particles[i];
+                
+                // Jika belum punya target, cari koneksi ke layer berikutnya
+                if (!p.targetNode) {
+                    // Cari koneksi valid dari node saat ini
+                    const validConns = connections.filter(c => c.from === p.currentNode);
+                    if (validConns.length > 0) {
+                        const chosen = validConns[Math.floor(Math.random() * validConns.length)];
+                        p.targetNode = chosen.to;
+                    } else {
+                        // Stuck atau sampai ujung
+                        particles.splice(i, 1);
+                        continue;
+                    }
+                }
+
+                // Gerakkan partikel
+                p.progress += p.speed;
+                
+                // Interpolasi posisi
+                p.x = p.currentNode.x + (p.targetNode.x - p.currentNode.x) * p.progress;
+                p.y = p.currentNode.y + (p.targetNode.y - p.currentNode.y) * p.progress;
+
+                // Draw Particle
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, 3, 0, Math.PI*2);
+                ctx.fillStyle = "#fff";
+                ctx.fill();
+
+                // Jika sampai target
+                if (p.progress >= 1) {
+                    // Efek "fire" neuron
+                    p.targetNode.pulse = 1; 
+                    
+                    // Pindah ke node berikutnya
+                    p.currentNode = p.targetNode;
+                    p.targetNode = null;
+                    p.progress = 0;
+                    p.layerIndex++;
+
+                    // Jika sampai output layer, hapus partikel
+                    if (p.layerIndex >= layers.length - 1) {
+                        particles.splice(i, 1);
+                    }
+                }
+            }
+        }
+
+        function animate() {
+            ctx.clearRect(0, 0, width, height);
+            
+            // Draw Header Info Layer
+            layers.forEach(l => {
+                ctx.fillStyle = "#8b949e";
+                ctx.font = "bold 12px Arial";
+                ctx.textAlign = "center";
+                let text = l.config.name;
+                if (l.config.real_nodes) text += ` (${l.config.real_nodes})`;
+                if (l.config.activation) text += `\n${l.config.activation}`;
+                
+                const lines = text.split("\n");
+                lines.forEach((line, idx) => {
+                    ctx.fillText(line, l.nodes[0].x, l.config.yTitle + (idx * 15));
+                });
+            });
+
+            drawConnections();
+            
+            // Spawn particles secara acak
+            if (Math.random() < 0.1) spawnParticle();
+            updateParticles();
+
+            // Draw Nodes
+            layers.forEach(layer => {
+                layer.nodes.forEach(node => {
+                    // Pulse effect
+                    if (node.pulse > 0) {
+                        ctx.beginPath();
+                        ctx.arc(node.x, node.y, node.r + (node.pulse * 10), 0, Math.PI * 2);
+                        ctx.fillStyle = `rgba(255, 255, 255, ${node.pulse * 0.5})`;
+                        ctx.fill();
+                        node.pulse -= 0.05;
+                    }
+                    node.draw();
+                });
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        // Mouse Interaction for Tooltip
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+            
+            let hovered = false;
+            layers.forEach(layer => {
+                layer.nodes.forEach(node => {
+                    const dist = Math.hypot(mouseX - node.x, mouseY - node.y);
+                    if (dist < 10) {
+                        let content = `<strong>${node.label || 'Neuron'}</strong>`;
+                        if(layer.config.activation) content += `<br>Activ: ${layer.config.activation}`;
+                        if(node.isDropout) content = `<strong>Dropout Unit</strong><br>Inactive (Training Phase)`;
+                        
+                        tooltip.style.left = (e.clientX + 15) + 'px';
+                        tooltip.style.top = (e.clientY + 15) + 'px';
+                        tooltip.innerHTML = content;
+                        tooltip.style.opacity = 1;
+                        hovered = true;
+                    }
+                });
+            });
+            
+            if (!hovered) tooltip.style.opacity = 0;
+        });
+
+        window.addEventListener('resize', resize);
+        resize();
+        animate();
+
+    </script>
+</body>
+</html>
